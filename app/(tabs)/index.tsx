@@ -1,98 +1,274 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useEffect, useState } from 'react';
+import {
+  Alert,
+  FlatList,
+  Modal,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet, Text,
+  TextInput,
+  TouchableOpacity,
+  View
+} from 'react-native';
+import dictionaryData from '../../dictionary.json'; // Твой файл
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+// --- ТИПЫ ---
+interface DictionaryItem {
+  id: string;
+  arabic: string;
+  root: string;
+  russian: string;
+}
 
-export default function HomeScreen() {
+const typedDictionaryData = dictionaryData as DictionaryItem[];
+
+export default function SearchScreen() {
+  const [search, setSearch] = useState('');
+  const [results, setResults] = useState<DictionaryItem[]>([]);
+  const [selectedWord, setSelectedWord] = useState<DictionaryItem | null>(null); // Для модального окна
+
+  // Инициализация (показываем чуть-чуть слов сразу)
+  useEffect(() => {
+    setResults(typedDictionaryData.slice(0, 30));
+  }, []);
+
+  // --- УМНЫЙ ПОИСК И СОРТИРОВКА ---
+  const handleSearch = (text: string) => {
+    setSearch(text);
+    if (text.length > 1) {
+      const lowerText = text.toLowerCase();
+      
+      // 1. Фильтрация
+      const filtered = typedDictionaryData.filter((item: any) => {
+        const ar = item.arabic || "";
+        const ru = item.russian || "";
+        return ar.includes(text) || ru.toLowerCase().includes(lowerText);
+      });
+
+      // 2. Сортировка (Имитация частотности)
+      // Сначала точные совпадения, потом слова, которые начинаются с запроса, потом просто содержат
+      const sorted = filtered.sort((a: any, b: any) => {
+        const arA = a.arabic;
+        const arB = b.arabic;
+        
+        // Точное совпадение - наверх
+        if (arA === text) return -1;
+        if (arB === text) return 1;
+        
+        // Начинается с запроса - выше
+        if (arA.startsWith(text) && !arB.startsWith(text)) return -1;
+        if (arB.startsWith(text) && !arA.startsWith(text)) return 1;
+
+        // Короткие слова обычно популярнее длинных
+        return arA.length - arB.length;
+      });
+
+      setResults(sorted.slice(0, 50));
+    } else {
+      setResults(typedDictionaryData.slice(0, 30));
+    }
+  };
+
+  // --- ДОБАВЛЕНИЕ В БИБЛИОТЕКУ ---
+  const addToLibrary = async (word: DictionaryItem) => {
+    try {
+      // 1. Получаем текущий список
+      const existingJson = await AsyncStorage.getItem('my_vocabulary');
+      let library = existingJson ? JSON.parse(existingJson) : [];
+
+      // 2. Проверяем дубликаты
+      if (library.some((item: any) => item.id === word.id)) {
+        Alert.alert("Уже есть", "Это слово уже в вашем словаре");
+        return;
+      }
+
+      // 3. Добавляем и сохраняем
+      library.unshift(word); // Добавляем в начало
+      await AsyncStorage.setItem('my_vocabulary', JSON.stringify(library));
+      Alert.alert("Успех", "Слово добавлено в библиотеку!");
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  // --- ПАРСЕР ТЕКСТА БАРАНОВА (Красота) ---
+  // Превращает скучный текст "I; писал; мн. писатели" в красивые блоки
+  const renderRichText = (text: string) => {
+    if (!text) return null;
+    
+    // Разбиваем по точке с запятой, так как в JSON Баранова это разделитель смыслов
+    const parts = text.split(';'); 
+
+    return parts.map((part, index) => {
+      let style = styles.defText; // Обычный текст
+      let cleanPart = part.trim();
+
+      // Определение пород (I, II, X...)
+      if (/^[IVX]+$/.test(cleanPart)) {
+        return (
+          <View key={index} style={styles.badgeContainer}>
+            <Text style={styles.formBadge}>Порода {cleanPart}</Text>
+          </View>
+        );
+      }
+
+      // Определение грамматики (мн., ж.р.)
+      if (cleanPart.includes('мн.') || cleanPart.includes('ж.')) {
+        return <Text key={index} style={styles.grammarText}>{cleanPart} </Text>;
+      }
+
+      // Арабские вставки внутри русского текста
+      const containsArabic = /[\u0600-\u06FF]/.test(cleanPart);
+      
+      return (
+        <Text key={index} style={containsArabic ? styles.arabicInText : styles.defText}>
+          {index > 0 && !containsArabic ? " • " : ""}{cleanPart}
+        </Text>
+      );
+    });
+  };
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" />
+      
+      {/* HEADER */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Баранов</Text>
+      </View>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+      {/* SEARCH */}
+      <View style={styles.searchWrapper}>
+        <View style={styles.searchBar}>
+          <Ionicons name="search" size={20} color="#8E8E93" style={{marginRight: 8}} />
+          <TextInput
+            style={styles.input}
+            placeholder="Поиск слова..."
+            placeholderTextColor="#8E8E93"
+            value={search}
+            onChangeText={handleSearch}
+            autoCorrect={false}
+          />
+          {search.length > 0 && (
+            <TouchableOpacity onPress={() => handleSearch('')}>
+              <Ionicons name="close-circle" size={20} color="#8E8E93" />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      {/* LIST */}
+      <FlatList
+        data={results}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={{ paddingBottom: 100 }}
+        keyboardShouldPersistTaps="handled"
+        renderItem={({ item }) => (
+          <TouchableOpacity 
+            style={styles.card} 
+            activeOpacity={0.7}
+            onPress={() => setSelectedWord(item)} // Открываем подробности
+          >
+            <View style={styles.cardTop}>
+              {/* Арабское слово */}
+              <Text style={styles.arabicWord}>{item.arabic}</Text>
+              
+              {/* Кнопка Добавить (+) */}
+              <TouchableOpacity onPress={() => addToLibrary(item)} style={styles.addBtn}>
+                <Ionicons name="add" size={24} color="#DC9F59" />
+              </TouchableOpacity>
+            </View>
+            
+            {/* Краткий перевод (обрезанный) */}
+            <Text style={styles.translationPreview} numberOfLines={2}>
+              {item.russian.replace(/;/g, ' ')}
+            </Text>
+          </TouchableOpacity>
+        )}
+      />
+
+      {/* MODAL (ПОДРОБНАЯ КАРТОЧКА) */}
+      <Modal
+        visible={!!selectedWord}
+        animationType="slide"
+        presentationStyle="pageSheet" // На iOS это выглядит как карточка
+        onRequestClose={() => setSelectedWord(null)}
+      >
+        {selectedWord && (
+          <View style={styles.modalContainer}>
+            {/* Шапка модалки */}
+            <View style={styles.modalHeader}>
+              <TouchableOpacity onPress={() => setSelectedWord(null)} style={styles.closeBtn}>
+                <Text style={styles.closeText}>Закрыть</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => addToLibrary(selectedWord)} style={styles.modalAddBtn}>
+                <Text style={styles.modalAddText}>+ В словарь</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.modalContent}>
+              <Text style={styles.modalArabic}>{selectedWord.arabic}</Text>
+              
+              <View style={styles.separator} />
+              
+              <Text style={styles.sectionTitle}>Значения и формы:</Text>
+              <View style={styles.meaningsContainer}>
+                {renderRichText(selectedWord.russian)}
+              </View>
+            </ScrollView>
+          </View>
+        )}
+      </Modal>
+
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: { flex: 1, backgroundColor: '#F2F2F7' },
+  header: {
+    paddingHorizontal: 20, paddingTop: Platform.OS === 'android' ? 40 : 10, paddingBottom: 10,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  headerTitle: { fontSize: 34, fontWeight: '800', color: '#000' },
+  searchWrapper: { paddingHorizontal: 16, paddingBottom: 15 },
+  searchBar: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#E3E3E8',
+    paddingHorizontal: 12, height: 45, borderRadius: 12,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  input: { flex: 1, fontSize: 17, color: '#000', height: '100%', textAlign: 'right' }, // Арабский удобнее справа налево, но для поиска можно оставить слева
+  
+  // Карточка в списке
+  card: {
+    backgroundColor: '#fff', padding: 16, marginHorizontal: 16, marginBottom: 12,
+    borderRadius: 16, shadowColor: "#000", shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05, shadowRadius: 8, elevation: 2,
   },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  arabicWord: { fontSize: 32, fontWeight: 'bold', color: '#000', fontFamily: Platform.OS === 'ios' ? 'Geeza Pro' : 'serif' },
+  addBtn: { backgroundColor: '#F2F2F7', borderRadius: 20, width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  translationPreview: { fontSize: 15, color: '#8E8E93' },
+
+  // Стили парсера текста
+  badgeContainer: { marginTop: 10, marginBottom: 4, width: '100%' },
+  formBadge: { color: '#DC9F59', fontWeight: 'bold', fontSize: 14, textTransform: 'uppercase', letterSpacing: 1 },
+  grammarText: { color: '#8E8E93', fontStyle: 'italic', fontSize: 14 },
+  arabicInText: { fontSize: 20, fontWeight: 'bold', marginHorizontal: 4 },
+  defText: { fontSize: 18, color: '#333', lineHeight: 26 },
+
+  // Модальное окно
+  modalContainer: { flex: 1, backgroundColor: '#fff' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', padding: 20, borderBottomWidth: 1, borderBottomColor: '#eee' },
+  closeBtn: { padding: 10 },
+  closeText: { fontSize: 17, color: '#007AFF' },
+  modalAddBtn: { backgroundColor: '#DC9F59', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20 },
+  modalAddText: { color: '#fff', fontWeight: '600' },
+  modalContent: { padding: 24, paddingBottom: 50 },
+  modalArabic: { fontSize: 48, fontWeight: 'bold', textAlign: 'center', marginVertical: 20 },
+  separator: { height: 1, backgroundColor: '#eee', width: '100%', marginBottom: 20 },
+  sectionTitle: { fontSize: 14, color: '#8E8E93', marginBottom: 10, textTransform: 'uppercase' },
+  meaningsContainer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' } // Чтобы текст тек красиво
 });
